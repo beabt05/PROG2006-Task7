@@ -1,0 +1,19 @@
+cabal-version:      2.4
+name:               snake-game
+version:            0.1.0.0
+build-type:         Simple
+
+executable snake-game
+  main-is:          Main.hs
+  hs-source-dirs:   app, src
+  other-modules:    Input,
+                    Logic,
+                    Multiplayer,
+                    Render,
+                    SinglePlayer,
+                    State,
+                    Types
+  default-language: Haskell2010
+  ghc-options:      -Wall
+  build-depends:    base >=4.18 && <4.21,
+                    containers
