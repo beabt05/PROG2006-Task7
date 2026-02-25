@@ -11,14 +11,14 @@ import Types
 
 -- | Turn player 1 snake if the direction is not directly opposite.
 --
--- >>> direction (snake1 (turnSnake1 U World { phase = Running, mode = SinglePlayer, snake1 = initialSnake1, snake2 = Nothing, foodState = NoFood 0, highScore = 0, message = "", rngSeed = 1 }))
+-- >>> direction (snake1 (turnSnake1 U World { phase = Running, mode = SinglePlayer, snake1 = initialSnake1, snake2 = Nothing, foodState = FoodItems [], highScore = 0, message = "", rngSeed = 1 }))
 -- U
 turnSnake1 :: Direction -> World -> World
 turnSnake1 d w = w {snake1 = turnSnake d (snake1 w)}
 
 -- | Turn player 2 snake if present and if the direction is not directly opposite.
 --
--- >>> let w = World { phase = Running, mode = TwoPlayer, snake1 = initialSnake1, snake2 = Just initialSnake2, foodState = NoFood 0, highScore = 0, message = "", rngSeed = 1 }
+-- >>> let w = World { phase = Running, mode = TwoPlayer, snake1 = initialSnake1, snake2 = Just initialSnake2, foodState = FoodItems [], highScore = 0, message = "", rngSeed = 1 }
 -- >>> fmap direction (snake2 (turnSnake2 U w))
 -- Just U
 turnSnake2 :: Direction -> World -> World
@@ -57,25 +57,29 @@ stepWorld w
   | otherwise =
       let moved1 = moveSnake (snake1 w)
           moved2 = fmap moveSnake (snake2 w)
-          (afterFood1, fs1) = consumeFood moved1 (foodState w)
-          (afterFood2, fs2) =
-            case moved2 of
-              Nothing -> (Nothing, fs1)
-              Just s2 ->
-                let (s2', fs') = consumeFood s2 fs1
-                 in (Just s2', fs')
+          FoodItems foods = foodState w
+          head1 = head (body moved1)
+          head2 = fmap (head . body) moved2
+          ate1 = head1 `elem` foods
+          ate2 = maybe False (`elem` foods) head2
+          afterFood1 = applyFoodReward ate1 moved1
+          afterFood2 = fmap (applyFoodReward ate2) moved2
+          eatenThisTick =
+            Set.fromList $
+              [head1 | ate1] ++ maybe [] (\h -> [h | ate2]) head2
+          remainingFoods = filter (`Set.notMember` eatenThisTick) foods
           (alive1, alive2, msg) = detectOutcome afterFood1 afterFood2
           s1Final = afterFood1 {alive = alive1}
           s2Final = fmap (\s -> s {alive = alive2}) afterFood2
           occupied = occupiedCells s1Final s2Final
-          (nextFood, nextSeed) = tickFood occupied fs2 (rngSeed w)
+          (nextFoods, nextSeed) = tickFood occupied remainingFoods (rngSeed w)
           newHigh = maximum (highScore w : score s1Final : maybe [] (pure . score) s2Final)
        in if alive1 && maybe True alive s2Final
             then
               w
                 { snake1 = s1Final
                 , snake2 = s2Final
-                , foodState = nextFood
+                , foodState = FoodItems nextFoods
                 , highScore = newHigh
                 , rngSeed = nextSeed
                 }
@@ -84,30 +88,25 @@ stepWorld w
                 { phase = GameOver
                 , snake1 = s1Final
                 , snake2 = s2Final
-                , foodState = nextFood
+                , foodState = FoodItems nextFoods
                 , highScore = newHigh
                 , message = msg
                 , rngSeed = nextSeed
                 }
 
--- | Grow and score when head reaches food.
+-- | Grow and score if food was eaten this tick.
 --
 -- >>> let s = Snake { body = [(2,2), (2,3)], direction = U, pendingGrowth = 0, alive = True, score = 0 }
--- >>> consumeFood s (FoodPresent (2,2) 8)
--- (Snake {body = [(2,2),(2,3)], direction = U, pendingGrowth = 1, alive = True, score = 1},NoFood 20)
-consumeFood :: Snake -> FoodState -> (Snake, FoodState)
-consumeFood s fs =
-  case fs of
-    FoodPresent c ttl
-      | head (body s) == c ->
-          ( s
-              { pendingGrowth = pendingGrowth s + 1
-              , score = score s + 1
-              }
-          , NoFood 20
-          )
-      | otherwise -> (s, FoodPresent c ttl)
-    NoFood n -> (s, NoFood n)
+-- >>> applyFoodReward True s
+-- Snake {body = [(2,2),(2,3)], direction = U, pendingGrowth = 1, alive = True, score = 1}
+applyFoodReward :: Bool -> Snake -> Snake
+applyFoodReward ate s
+  | ate =
+      s
+        { pendingGrowth = pendingGrowth s + 1
+        , score = score s + 1
+        }
+  | otherwise = s
 
 -- | Move snake one cell using toroidal wrapping.
 --
@@ -158,26 +157,42 @@ occupiedCells :: Snake -> Maybe Snake -> Set.Set Coord
 occupiedCells s1 Nothing = Set.fromList (body s1)
 occupiedCells s1 (Just s2) = Set.union (Set.fromList (body s1)) (Set.fromList (body s2))
 
--- | Food lifecycle tick:
--- countdown visible food TTL, cooldown while empty, then spawn.
+-- | Keep up to five food items on the board, constrained by empty cells.
 --
--- >>> tickFood Set.empty (FoodPresent (1,1) 2) 9
--- (FoodPresent (1,1) 1,9)
+-- >>> fst (tickFood Set.empty [] 9)
+-- [(27,9),(29,11),(4,10),(35,7),(6,16)]
 --
--- >>> tickFood Set.empty (FoodPresent (1,1) 1) 9
--- (NoFood 20,9)
-tickFood :: Set.Set Coord -> FoodState -> Int -> (FoodState, Int)
-tickFood occupied fs seed =
-  case fs of
-    FoodPresent c ttl
-      | ttl > 1 -> (FoodPresent c (ttl - 1), seed)
-      | otherwise -> (NoFood 20, seed)
-    NoFood cooldown
-      | cooldown > 1 -> (NoFood (cooldown - 1), seed)
-      | otherwise ->
-          case randomEmptyCell occupied seed of
-            Left seed' -> (NoFood 5, seed')
-            Right (pos, seed') -> (FoodPresent pos 120, seed')
+-- >>> fst (tickFood (Set.fromList [(x, y) | x <- [0 .. gridWidth - 1], y <- [0 .. gridHeight - 1]]) [] 9)
+-- []
+tickFood :: Set.Set Coord -> [Coord] -> Int -> ([Coord], Int)
+tickFood occupied foods seed =
+  refillFoods occupied sanitizedFoods seed
+  where
+    sanitizedFoods = uniquePreservingOrder (filter (`Set.notMember` occupied) foods)
+
+-- | Keep adding food until the target is met or no empty cell exists.
+refillFoods :: Set.Set Coord -> [Coord] -> Int -> ([Coord], Int)
+refillFoods occupied foods seed =
+  go foods (Set.union occupied (Set.fromList foods)) seed
+  where
+    maxFood = min 5 (gridWidth * gridHeight - Set.size occupied)
+
+    go :: [Coord] -> Set.Set Coord -> Int -> ([Coord], Int)
+    go current blocked s
+      | length current >= maxFood = (current, s)
+      | otherwise =
+          case randomEmptyCell blocked s of
+            Left s' -> (current, s')
+            Right (pos, s') -> go (current ++ [pos]) (Set.insert pos blocked) s'
+
+-- | Remove duplicates from left to right while preserving order.
+uniquePreservingOrder :: [Coord] -> [Coord]
+uniquePreservingOrder = go Set.empty
+  where
+    go _ [] = []
+    go seen (x:xs)
+      | Set.member x seen = go seen xs
+      | otherwise = x : go (Set.insert x seen) xs
 
 -- | Pick an empty cell with bounded retries, then deterministic scan fallback.
 --

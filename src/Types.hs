@@ -37,8 +37,7 @@ data Phase
   deriving (Eq, Show)
 
 data FoodState
-  = NoFood Int
-  | FoodPresent Coord Int
+  = FoodItems [Coord]
   deriving (Eq, Show)
 
 data World = World

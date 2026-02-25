@@ -24,7 +24,7 @@ newWorld seed =
     , mode = SinglePlayer
     , snake1 = initialSnake1
     , snake2 = Nothing
-    , foodState = NoFood 0
+    , foodState = FoodItems []
     , highScore = 0
     , message = menuMessage
     , rngSeed = seed
@@ -45,7 +45,7 @@ restartWithMode w =
         { phase = Running
         , snake1 = initialSnake1
         , snake2 = Nothing
-        , foodState = NoFood 0
+        , foodState = FoodItems []
         , message = ""
         }
     TwoPlayer ->
@@ -53,7 +53,7 @@ restartWithMode w =
         { phase = Running
         , snake1 = initialSnake1
         , snake2 = Just initialSnake2
-        , foodState = NoFood 0
+        , foodState = FoodItems []
         , message = ""
         }
 

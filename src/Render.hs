@@ -45,7 +45,7 @@ renderGameOver w = do
 
 -- | HUD text for current mode.
 --
--- >>> take 19 (statusLine World { phase = Running, mode = SinglePlayer, snake1 = initialSnake1, snake2 = Nothing, foodState = NoFood 0, highScore = 3, message = "", rngSeed = 0 })
+-- >>> take 19 (statusLine World { phase = Running, mode = SinglePlayer, snake1 = initialSnake1, snake2 = Nothing, foodState = FoodItems [], highScore = 3, message = "", rngSeed = 0 })
 -- "Mode: Single Player"
 statusLine :: World -> String
 statusLine w =
@@ -67,7 +67,7 @@ borderLine = '+' : replicate gridWidth '-' ++ "+"
 
 renderRows :: World -> [String]
 --
--- >>> length (renderRows World { phase = Running, mode = SinglePlayer, snake1 = initialSnake1, snake2 = Nothing, foodState = NoFood 0, highScore = 0, message = "", rngSeed = 0 })
+-- >>> length (renderRows World { phase = Running, mode = SinglePlayer, snake1 = initialSnake1, snake2 = Nothing, foodState = FoodItems [], highScore = 0, message = "", rngSeed = 0 })
 -- 40
 renderRows w =
   let cells = cellMap w
@@ -77,15 +77,14 @@ renderRows w =
 
 -- | Build a layer map where player 2 body/head can overwrite player 1 on conflicts.
 --
--- >>> Map.lookup (6,20) (cellMap World { phase = Running, mode = SinglePlayer, snake1 = initialSnake1, snake2 = Nothing, foodState = NoFood 0, highScore = 0, message = "", rngSeed = 0 })
+-- >>> Map.lookup (6,20) (cellMap World { phase = Running, mode = SinglePlayer, snake1 = initialSnake1, snake2 = Nothing, foodState = FoodItems [], highScore = 0, message = "", rngSeed = 0 })
 -- Just 'O'
 cellMap :: World -> Map.Map Coord Char
 cellMap w =
   let base = Map.empty
       withFood =
         case foodState w of
-          FoodPresent c _ -> Map.insert c '*' base
-          NoFood _ -> base
+          FoodItems coords -> foldr (\c acc -> Map.insert c '*' acc) base coords
       s1c = body (snake1 w)
       withS1 = placeSnake 'o' 'O' s1c withFood
    in case snake2 w of
